@@ -9,6 +9,8 @@ export const KEPT = {
   profile: "session.profile",
   space: "session.space",
   chats: "session.chats",
+  // The provider sign-in this app started, which only its own return may finish.
+  providerSignIn: "session.provider-sign-in",
 } as const;
 
 const DEFAULT_SERVER: string = import.meta.env.RAKAZO_API_URL ?? "http://127.0.0.1:3100";
@@ -21,6 +23,8 @@ export class ApiError extends Error {
     message: string,
     readonly status: number,
     readonly code: string,
+    /** The refusal's `data.reason`, for the refusals that name one. */
+    readonly reason = "",
   ) {
     super(message);
   }
@@ -71,6 +75,17 @@ export async function reply(work: () => Promise<void>): Promise<Reply> {
   }
 }
 
+/** Sends an invite, answering with its link (and whether it was emailed) or why it failed. */
+export async function invited(
+  work: () => Promise<{ url: string; emailed: boolean }>,
+): Promise<Reply & { url: string; emailed: boolean }> {
+  let sent = { url: "", emailed: false };
+  const { error } = await reply(async () => {
+    sent = await work();
+  });
+  return { error, ...sent };
+}
+
 type RequestOptions = {
   base?: string;
   token?: string | null;
@@ -90,11 +105,9 @@ function requestHeaders(store: Store, options: RequestOptions): Record<string, s
   return { ...headers, ...options.headers };
 }
 
-type ErrorBody = {
-  message?: unknown;
-  code?: unknown;
-  json?: { message?: unknown; code?: unknown };
-};
+type ErrorDetail = { message?: unknown; code?: unknown; data?: { reason?: unknown } };
+
+type ErrorBody = ErrorDetail & { json?: ErrorDetail };
 
 async function failure(response: Response): Promise<ApiError> {
   let body: ErrorBody = {};
@@ -108,7 +121,13 @@ async function failure(response: Response): Promise<ApiError> {
     typeof detail.message === "string" && detail.message
       ? detail.message
       : `The server answered ${response.status}.`;
-  return new ApiError(message, response.status, typeof detail.code === "string" ? detail.code : "");
+  const reason = detail.data?.reason;
+  return new ApiError(
+    message,
+    response.status,
+    typeof detail.code === "string" ? detail.code : "",
+    typeof reason === "string" ? reason : "",
+  );
 }
 
 /** One RPC call: `POST {server}/rpc/<path>` with the `{json}` envelope both ways. */
