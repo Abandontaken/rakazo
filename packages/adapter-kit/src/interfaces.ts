@@ -34,12 +34,14 @@ import type {
   ComputerRef,
   ConfigureBrowserEgress,
   ControlLeaseRef,
+  DevSandboxProviderMethods,
   PortableFile,
   ProcessEvent,
   RemoteDiskCapabilities,
   RemoteDiskMount,
   SandboxCapabilities,
   SandboxDestroyOptions,
+  SandboxStopResult,
   ScreenRequest,
   ScreenSession,
   SnapshotRef,
@@ -127,7 +129,7 @@ import type {
   WebSearchRequest,
 } from "./web.js";
 
-export interface SandboxProvider {
+export interface SandboxProvider extends DevSandboxProviderMethods {
   /** Providers tied to one external desktop reject references belonging to another connection. */
   ownsReference?(computer: Pick<ComputerRef, "kind" | "providerRef">): boolean;
   /** True when every running minute is billed, so the active-lifetime cap applies. */
@@ -293,15 +295,14 @@ export interface SandboxProvider {
   releaseScreen?(computer: ComputerRef, context: AdapterContext): Promise<void>;
   configureBrowserEgress?: ConfigureBrowserEgress;
   /**
-   * Stops the computer, keeping its disk where the provider can. `discardUnsaved` says nothing on
-   * the computer can be read anymore: a provider that refuses to stop because it cannot save the
-   * disk first stops anyway, keeping its last good copy.
+   * Stop and keep the disk where possible. If the guest is unreadable, `discardUnsaved`
+   * allows stopping even when saving fails, keeping the last good copy.
    */
   stop(
     computer: ComputerRef,
     context: AdapterContext,
     options?: { discardUnsaved?: boolean },
-  ): Promise<void>;
+  ): Promise<SandboxStopResult>;
   /** Checks that the original provider connection can be resolved without starting the computer. */
   assertDestroyConnection?(computer: ComputerRef, signal: AbortSignal): Promise<void>;
   destroy(
@@ -309,9 +310,7 @@ export interface SandboxProvider {
     context: AdapterContext,
     options?: SandboxDestroyOptions,
   ): Promise<void>;
-  /**
-   * Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent.
-   */
+  /** Deletes an unreferenced machine by id. Resolves once the provider confirms it is absent. */
   deleteMachine?(machine: UnreferencedMachine, signal: AbortSignal): Promise<void>;
 }
 
